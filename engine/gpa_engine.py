@@ -65,6 +65,22 @@ class GPAEngine:
         """
         target_pct = GPAEngine.grade_point_to_min_percentage(target_letter)
         total_possible = sessional_total + final_exam_total
+        if total_possible <= 0:
+            return {
+                "target_grade": target_letter,
+                "target_percentage": target_pct,
+                "current_sessional": sessional_obtained,
+                "sessional_total": sessional_total,
+                "final_exam_total": final_exam_total,
+                "marks_needed": 0.0,
+                "percentage_needed_in_final": 0.0,
+                "is_achievable": False,
+                "already_secured": False,
+                "max_reachable_grade": "F",
+                "max_reachable_percentage": 0.0,
+                "status_message": "Invalid total marks (sessional + final cannot be 0)."
+            }
+
         needed_total_marks = (target_pct / 100.0) * total_possible
         needed_in_final = needed_total_marks - sessional_obtained
 

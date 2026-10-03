@@ -124,11 +124,15 @@ class AutoLoginManager:
                 session_id = None
                 for c in all_cookies:
                     if c["name"] == "session_id":
-                        session_id = c["value"]
-                        logger.info(f"Found session_id cookie: {session_id[:8]}... (Domain: {c.get('domain')})")
-                        break
+                        if "cust.edu.pk" in c.get("domain", "") or not session_id:
+                            session_id = c["value"]
+                            logger.info(f"Found session_id cookie: {session_id[:8]}... (Domain: {c.get('domain')})")
 
-                browser.close()
+                if browser:
+                    try:
+                        browser.close()
+                    except Exception:
+                        pass
                 return session_id
 
             except Exception as e:
@@ -139,7 +143,11 @@ class AutoLoginManager:
                     logger.info("Saved error screenshot to login_error.png")
                 except Exception:
                     pass
-                browser.close()
+                if browser:
+                    try:
+                        browser.close()
+                    except Exception:
+                        pass
                 return None
 
 if __name__ == "__main__":

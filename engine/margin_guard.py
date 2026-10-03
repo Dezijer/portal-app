@@ -165,10 +165,12 @@ class MarginGuard:
             return None
 
         emoji = "🔴" if level == "critical" else "🟡"
+        clean_course = course_name.replace("*", "").replace("_", " ")
+        clean_msg = margin.get('message', '').replace("*", "").replace("_", " ")
         return (
-            f"{emoji} *MARGIN ALERT — {course_name}*\n"
+            f"{emoji} *MARGIN ALERT — {clean_course}*\n"
             f"Obtained: {margin['obtained_total']}/{margin['possible_total']} "
             f"({margin['current_pct']:.1f}%)\n"
             f"Buffer until A drops: *{margin['marks_buffer']} marks*\n"
-            f"_{margin['message']}_"
+            f"_{clean_msg}_"
         )

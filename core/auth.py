@@ -105,7 +105,10 @@ class OdoCustAuth:
             env_path = Path(".env")
             if env_path.exists():
                 content = env_path.read_text(encoding="utf-8")
-                updated = re.sub(r'ODOCUST_SESSION_ID=.*', f'ODOCUST_SESSION_ID={new_session_id}', content)
+                if "ODOCUST_SESSION_ID=" in content:
+                    updated = re.sub(r'ODOCUST_SESSION_ID=.*', f'ODOCUST_SESSION_ID={new_session_id}', content)
+                else:
+                    updated = content.rstrip() + f"\nODOCUST_SESSION_ID={new_session_id}\n"
                 env_path.write_text(updated, encoding="utf-8")
                 logger.info("Updated .env with fresh ODOCUST_SESSION_ID.")
         except Exception as e:
@@ -118,6 +121,11 @@ class OdoCustAuth:
         # Load cached session if session cookie isn't in memory yet
         if "session_id" not in self.session.cookies:
             self._load_session_cache()
+
+        # If still not in cookies but manual_session_id exists, populate it
+        if "session_id" not in self.session.cookies and self.manual_session_id:
+            for dom in ["tasjeel.cust.edu.pk", "odoo.cust.edu.pk"]:
+                self.session.cookies.set("session_id", self.manual_session_id, domain=dom)
 
         if "session_id" not in self.session.cookies:
             return False

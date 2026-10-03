@@ -144,7 +144,12 @@ class TelegramNotifier(BaseWhatsAppNotifier):
             url = f"https://api.telegram.org/bot{self.bot_token}/sendMessage"
             try:
                 res = requests.post(url, json={"chat_id": cid, "text": message, "parse_mode": "Markdown"}, timeout=15)
-                return res.status_code == 200
+                if res.status_code == 200:
+                    return True
+                # If markdown parsing fails (400 Bad Request due to unescaped formatting), fallback to plain text
+                logger.warning(f"Telegram markdown dispatch failed ({res.status_code}: {res.text}). Retrying as plain text...")
+                fallback_res = requests.post(url, json={"chat_id": cid, "text": message}, timeout=15)
+                return fallback_res.status_code == 200
             except Exception as e:
                 logger.error(f"Telegram Bot error: {e}")
                 return False
