@@ -144,7 +144,16 @@ class GPAEngine:
         """
         total_sem_credits = sum(c.get("credits", 3) for c in semester_courses)
         if total_sem_credits == 0:
-            return {"semester_gpa": current_cgpa, "projected_cgpa": current_cgpa, "diff": 0.0}
+            return {
+                "current_cgpa": current_cgpa,
+                "completed_credits": completed_credits,
+                "semester_credits": 0,
+                "semester_gpa": current_cgpa,
+                "projected_cgpa": current_cgpa,
+                "cgpa_change": 0.0,
+                "max_possible_cgpa": current_cgpa,
+                "summary_advice": "No semester courses currently enrolled or simulated."
+            }
 
         total_sem_quality_points = 0.0
         for c in semester_courses:

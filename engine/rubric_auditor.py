@@ -13,6 +13,7 @@ Can also be triggered on-demand via the dashboard API.
 """
 
 import os
+import time
 import logging
 import hashlib
 from pathlib import Path
@@ -38,6 +39,7 @@ class RubricAuditor:
         self.api_key = api_key or os.getenv("GEMINI_API_KEY", "")
         self.model_name = model_name
         self.client = None
+        self.quota_exhausted_until = 0.0
 
         if self.api_key:
             try:
@@ -98,7 +100,7 @@ class RubricAuditor:
             rubric_text = self._find_rubric_in_downloads(assignment_title, course_name)
 
         # Run audit
-        if self.client and rubric_text:
+        if self.client and rubric_text and time.time() >= self.quota_exhausted_until:
             return self._gemini_audit(draft_text, rubric_text, draft_path.name,
                                       course_name, assignment_title)
         else:
@@ -182,7 +184,12 @@ class RubricAuditor:
             raw = response.text.strip()
             return self._parse_gemini_response(raw, filename)
         except Exception as e:
-            logger.warning(f"Gemini rubric audit failed: {e}. Falling back to heuristic.")
+            err_str = str(e)
+            if "429" in err_str or "RESOURCE_EXHAUSTED" in err_str or "quota" in err_str.lower():
+                self.quota_exhausted_until = time.time() + 300.0
+                logger.warning(f"⚠️ Gemini quota limit reached in rubric auditor. Backing off API calls for 5 minutes and falling back to heuristic engine.")
+            else:
+                logger.warning(f"Gemini rubric audit failed: {e}. Falling back to heuristic.")
             return self._heuristic_audit(draft, rubric, filename, course_name, title)
 
     def _parse_gemini_response(self, raw: str, filename: str) -> Dict[str, Any]:

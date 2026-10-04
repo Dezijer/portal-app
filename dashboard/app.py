@@ -1,10 +1,11 @@
 import os
 import json
+from datetime import datetime
 from pathlib import Path
 from typing import Dict, Any, Optional
-from fastapi import FastAPI, BackgroundTasks, HTTPException
+from fastapi import FastAPI, BackgroundTasks, HTTPException, UploadFile, File, Form
 from fastapi.staticfiles import StaticFiles
-from fastapi.responses import HTMLResponse, FileResponse
+from fastapi.responses import HTMLResponse, FileResponse, PlainTextResponse
 from pydantic import BaseModel
 
 from core.database import Database
@@ -302,9 +303,10 @@ def create_dashboard_app(database: Database, monitor_agent=None) -> FastAPI:
 
     @app.get("/api/margin/report")
     async def get_margin_report():
-        """Return per-course sessional margin guard report."""
-        from engine.margin_guard import MarginGuard
+        """Return per-course sessional margin guard report for all enrolled courses."""
+        from engine.margin_guard import MarginGuard, CourseMarksEntry
         all_marks = database.get_all_course_marks()
+        all_courses = database.get_all_courses()
 
         # Group by course
         course_map: Dict[str, list] = {}
@@ -315,8 +317,8 @@ def create_dashboard_app(database: Database, monitor_agent=None) -> FastAPI:
             course_map[cid].append(m)
 
         report = []
+        # Courses with logged marks
         for cid, marks in course_map.items():
-            from engine.margin_guard import CourseMarksEntry
             entries = [
                 CourseMarksEntry(
                     course_id=m["course_id"],
@@ -333,8 +335,10 @@ def create_dashboard_app(database: Database, monitor_agent=None) -> FastAPI:
             report.append({
                 "course_id": cid,
                 "course_name": marks[0]["course_name"],
+                "has_marks": True,
                 "components": [
                     {
+                        "id": m.get("id"),
                         "component": m["component"],
                         "component_type": m["component_type"],
                         "obtained": m["obtained"],
@@ -346,6 +350,18 @@ def create_dashboard_app(database: Database, monitor_agent=None) -> FastAPI:
                 ],
                 **margin
             })
+
+        # Also list enrolled courses that don't have marks yet so student can see all 10 subjects
+        for c in all_courses:
+            if c.course_id not in course_map:
+                empty_margin = MarginGuard.compute_margin([])
+                report.append({
+                    "course_id": c.course_id,
+                    "course_name": c.name,
+                    "has_marks": False,
+                    "components": [],
+                    **empty_margin
+                })
 
         return {"courses": report}
 
@@ -402,6 +418,55 @@ def create_dashboard_app(database: Database, monitor_agent=None) -> FastAPI:
         result["audit_id"] = row_id
         return result
 
+    @app.post("/api/rubric/upload-and-audit")
+    async def upload_and_audit_draft(
+        draft_file: UploadFile = File(...),
+        course_name: str = Form(""),
+        assignment_title: str = Form(""),
+        activity_id: str = Form(""),
+        assignment_description: str = Form("")
+    ):
+        """Upload a draft file directly from browser and run the AI Rubric Auditor."""
+        from engine.rubric_auditor import RubricAuditor, SUBMISSIONS_DIR
+        
+        SUBMISSIONS_DIR.mkdir(parents=True, exist_ok=True)
+        safe_filename = Path(draft_file.filename).name
+        target_path = SUBMISSIONS_DIR / safe_filename
+        
+        content = await draft_file.read()
+        target_path.write_bytes(content)
+        
+        auditor = RubricAuditor()
+        
+        desc = assignment_description
+        assignment_file_path = ""
+        if activity_id:
+            act = database.get_activity(activity_id)
+            if act:
+                desc = desc or act.description
+                assignment_file_path = act.local_file_path
+                if not course_name:
+                    course_name = act.course_name
+                if not assignment_title:
+                    assignment_title = act.title
+
+        result = auditor.audit_draft(
+            draft_path=str(target_path),
+            assignment_description=desc,
+            assignment_file_path=assignment_file_path,
+            course_name=course_name,
+            assignment_title=assignment_title
+        )
+
+        row_id = database.save_rubric_audit(
+            result,
+            activity_id=activity_id,
+            course_name=course_name,
+            assignment_title=assignment_title
+        )
+        result["audit_id"] = row_id
+        return result
+
     @app.get("/api/rubric/history")
     async def get_audit_history(limit: int = 20):
         """Get recent rubric audit history."""
@@ -419,6 +484,168 @@ def create_dashboard_app(database: Database, monitor_agent=None) -> FastAPI:
             r["audit_id"] = row_id
             saved.append(r)
         return {"audits": saved, "count": len(saved)}
+
+    # ---------------------------------------------------------------
+    # ACADEMIC HEALTH SUMMARY & EXPORT — /api/export/*
+    # ---------------------------------------------------------------
+
+    @app.get("/api/export/academic-summary")
+    async def export_academic_summary(format: str = "json", download: bool = False):
+        """Generates a complete executive academic health and intelligence report."""
+        from engine.gpa_engine import GPAEngine
+        from engine.margin_guard import MarginGuard, CourseMarksEntry
+
+        profile = database.get_student_profile()
+        courses = database.get_all_courses()
+        all_activities = database.get_all_activities()
+        all_marks = database.get_all_course_marks()
+
+        current_cgpa = float(profile.get("current_cgpa", 2.53))
+        completed_credits = int(round(float(profile.get("completed_credits", 104))))
+        target_gpa = float(profile.get("target_gpa", 4.00))
+        latest_sgpa = float(profile.get("latest_sgpa", 4.00))
+        latest_term = profile.get("latest_term", "Summer 2026")
+
+        sem_courses = [{"course_name": c.name, "credits": 3, "expected_grade": "A"} for c in courses]
+        projection = GPAEngine.project_cgpa(current_cgpa, completed_credits, sem_courses)
+        course_status = [{"name": c.name, "attendance_pct": c.attendance_pct, "is_fyp": c.is_fyp} for c in courses]
+        advising = GPAEngine.get_strategic_advising(course_status)
+
+        # Pending tasks
+        pending_tasks = [
+            {
+                "title": a.title,
+                "course": a.course_name,
+                "type": a.activity_type.value,
+                "deadline": a.deadline.strftime("%Y-%m-%d %H:%M") if a.deadline else "No deadline",
+                "remaining": a.remaining_str(),
+                "is_fyp": a.is_fyp,
+                "priority": a.priority.value
+            }
+            for a in all_activities
+            if a.submission_status not in (SubmissionStatus.SUBMITTED, SubmissionStatus.GRADED)
+            and a.activity_type in (ActivityType.ASSIGNMENT, ActivityType.PROJECT)
+        ]
+
+        # Margin guard summaries
+        course_map: Dict[str, list] = {}
+        for m in all_marks:
+            cid = m["course_id"]
+            if cid not in course_map:
+                course_map[cid] = []
+            course_map[cid].append(m)
+
+        margin_summaries = []
+        for cid, marks in course_map.items():
+            entries = [
+                CourseMarksEntry(
+                    course_id=m["course_id"],
+                    course_name=m["course_name"],
+                    component=m["component"],
+                    obtained=m["obtained"],
+                    total=m["total"],
+                    component_type=m["component_type"],
+                    entered_at=m["entered_at"]
+                )
+                for m in marks
+            ]
+            m_res = MarginGuard.compute_margin(entries)
+            margin_summaries.append({
+                "course_name": marks[0]["course_name"],
+                "obtained_total": m_res["obtained_total"],
+                "possible_total": m_res["possible_total"],
+                "current_pct": m_res["current_pct"],
+                "marks_buffer": m_res["marks_buffer"],
+                "alert_level": m_res["alert_level"]
+            })
+
+        # FYP specific items
+        fyp_items = [
+            {"title": a.title, "type": a.activity_type.value, "status": a.submission_status.value, "deadline": a.deadline.strftime("%Y-%m-%d %H:%M") if a.deadline else "N/A"}
+            for a in all_activities if a.is_fyp
+        ]
+
+        summary_data = {
+            "generated_at": datetime.now().isoformat(),
+            "student": {
+                "name": "Abdul Haseeb",
+                "student_id": "BSE233195",
+                "current_cgpa": current_cgpa,
+                "completed_credits": completed_credits,
+                "target_gpa": target_gpa,
+                "latest_sgpa": latest_sgpa,
+                "latest_term": latest_term
+            },
+            "gpa_projection": projection,
+            "courses_count": len(courses),
+            "courses": [
+                {
+                    "name": c.name,
+                    "code": c.code,
+                    "attendance_pct": c.attendance_pct,
+                    "is_fyp": c.is_fyp,
+                    "attendance_warning": c.attendance_pct < 75.0
+                }
+                for c in courses
+            ],
+            "pending_tasks": pending_tasks,
+            "fyp_items": fyp_items,
+            "margin_guard": margin_summaries,
+            "advising": advising
+        }
+
+        if format.lower() == "markdown" or download:
+            md_lines = [
+                "# 🎓 ODOCUST Academic Health & Intelligence Report",
+                f"**Generated:** {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}  ",
+                f"**Student:** Abdul Haseeb (`BSE233195`)  ",
+                f"**Current CGPA:** {current_cgpa:.2f} | **Target GPA:** {target_gpa:.2f} | **Latest SGPA:** {latest_sgpa:.2f} ({latest_term})  ",
+                f"**Cumulative Completed Credits:** {completed_credits} CH\n",
+                "## 📈 GPA Simulation & Projections",
+                f"- **Projected CGPA (Straight A's):** {projection.get('projected_cgpa', current_cgpa):.2f} (+{projection.get('cgpa_change', 0.0):.2f})",
+                f"- **Mathematical Degree Ceiling:** {projection.get('max_possible_cgpa', current_cgpa):.2f}",
+                f"- **Semester GPA Scenario:** {projection.get('semester_gpa', current_cgpa):.2f}\n",
+                "## 🛡️ Sessional Margin Guard (15-Mark Buffer to Grade A)",
+            ]
+            if margin_summaries:
+                for mg in margin_summaries:
+                    md_lines.append(f"- **{mg['course_name']}**: {mg['obtained_total']}/{mg['possible_total']} ({mg['current_pct']}%) — Buffer Remaining: **{mg['marks_buffer']} marks** [{mg['alert_level'].upper()}]")
+            else:
+                md_lines.append("_No course component marks logged yet._")
+
+            md_lines.append("\n## 📚 Enrolled Courses & Attendance Status")
+            for c in courses:
+                att_flag = "⚠️ DANGER (<75%)" if c.attendance_pct < 75.0 else ("⚡ Warning" if c.attendance_pct < 85.0 else "✅ Safe")
+                md_lines.append(f"- **{c.name}** (`{c.code or 'N/A'}`): **{c.attendance_pct:.1f}%** [{att_flag}]{' 🎓 [FYP]' if c.is_fyp else ''}")
+
+            md_lines.append("\n## ⏳ Pending Deadlines & Tasks")
+            if pending_tasks:
+                for pt in pending_tasks:
+                    md_lines.append(f"- **[{pt['course']}]** {pt['title']} ({pt['type']}) — Due: {pt['deadline']} ({pt['remaining']})")
+            else:
+                md_lines.append("🎉 No pending deadlines.")
+
+            md_lines.append("\n## 🎓 Final Year Project (FYP) Command")
+            if fyp_items:
+                for f in fyp_items:
+                    md_lines.append(f"- **{f['title']}** ({f['type']}): Status: `{f['status']}`")
+            else:
+                md_lines.append("_No FYP activities found._")
+
+            md_lines.append("\n## 💡 Strategic Academic Advising")
+            for adv in advising:
+                md_lines.append(f"- {adv}")
+
+            md_content = "\n".join(md_lines)
+            if download:
+                return PlainTextResponse(
+                    md_content,
+                    media_type="text/markdown",
+                    headers={"Content-Disposition": "attachment; filename=ODOCUST_Academic_Health_Report.md"}
+                )
+            return PlainTextResponse(md_content, media_type="text/markdown")
+
+        return summary_data
 
     return app
 

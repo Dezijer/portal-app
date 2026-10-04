@@ -48,6 +48,6 @@ odocust_agent.log
 .vscode/
 *.swp
 *.swo
-Thumbs.db
-Desktop.ini
-.DS_Store
+# Uploaded drafts & submissions
+submissions/*
+!submissions/.gitkeep

@@ -136,6 +136,8 @@ document.addEventListener("DOMContentLoaded", () => {
             populateCourseDropdown();
             loadMarginReport();
         } else if (targetTab === "rubric-auditor") {
+            populateRubricAssignmentSelect();
+            setupDropZone();
             loadAuditHistory();
         } else if (targetTab === "fyp") {
             renderFypCommandCenter();
@@ -602,9 +604,16 @@ document.addEventListener("DOMContentLoaded", () => {
                         </span>
                     </td>
                     <td>
-                        <a href="${escapeHtml(a.portal_url)}" target="_blank" class="btn btn-outline btn-sm">
-                            Open
-                        </a>
+                        <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center;">
+                            <a href="${escapeHtml(a.portal_url)}" target="_blank" class="btn btn-outline btn-sm">
+                                Open
+                            </a>
+                            ${(a.activity_type === 'Assignment' || a.activity_type === 'Project' || a.is_fyp) ? `
+                                <button class="btn btn-outline btn-sm" onclick="openRubricForActivity('${escapeHtml(a.activity_id)}')" style="color:#818cf8; border-color:rgba(129,140,248,0.4);" title="Pre-Submission Rubric Audit">
+                                    📝 Audit
+                                </button>
+                            ` : ''}
+                        </div>
                     </td>
                 </tr>
             `;
@@ -861,7 +870,7 @@ document.addEventListener("DOMContentLoaded", () => {
     }
 
     // ================================================================
-    //  SESSIONAL MARGIN GUARD
+    //  SESSIONAL MARGIN GUARD (15-MARK BUFFER TRACKER)
     // ================================================================
 
     async function populateCourseDropdown() {
@@ -912,10 +921,35 @@ document.addEventListener("DOMContentLoaded", () => {
                 msg.style.color = "#34d399";
                 setTimeout(() => { msg.textContent = ""; }, 3000);
             }
+            if (componentElem) componentElem.value = "";
+            if (obtElem) obtElem.value = "";
             loadMarginReport();
         } catch (e) {
             if (msg) { msg.textContent = "❌ Save failed."; msg.style.color = "#ef4444"; }
         }
+    }
+
+    async function deleteMarkEntry(markId) {
+        if (!confirm("Are you sure you want to delete this mark entry?")) return;
+        try {
+            await fetch(`/api/margin/delete-mark/${markId}`, { method: "DELETE" });
+            loadMarginReport();
+        } catch (e) {
+            alert("Failed to delete mark: " + e.message);
+        }
+    }
+
+    function selectCourseForMark(courseId) {
+        const sel = document.getElementById("mgCourseSelect");
+        if (sel) {
+            sel.value = courseId;
+        }
+        const form = document.querySelector(".mg-add-form");
+        if (form) {
+            form.scrollIntoView({ behavior: "smooth", block: "start" });
+        }
+        const compInput = document.getElementById("mgComponent");
+        if (compInput) compInput.focus();
     }
 
     async function loadMarginReport() {
@@ -926,11 +960,29 @@ document.addEventListener("DOMContentLoaded", () => {
         try {
             const data = await fetch("/api/margin/report").then(r => r.json());
             if (!data.courses || data.courses.length === 0) {
-                container.innerHTML = "<p class='empty-state'>No marks logged yet. Log component scores above to calculate your 15-mark buffer.</p>";
+                container.innerHTML = "<p class='empty-state'>No courses available. Sync portal to populate courses.</p>";
                 return;
             }
 
             container.innerHTML = data.courses.map(course => {
+                if (!course.has_marks) {
+                    return `
+                    <div class="mg-course-card" style="opacity: 0.9; border: 1px dashed rgba(255,255,255,0.15);">
+                        <div style="display:flex; justify-content:space-between; align-items:center;">
+                            <h4>${escapeHtml(course.course_name)}</h4>
+                            <span class="mg-alert-badge safe" style="background:rgba(52,211,153,0.15); color:#34d399;">Safe • No Marks Logged</span>
+                        </div>
+                        <p style="font-size:13px; color:var(--text-secondary); margin: 10px 0 14px 0;">
+                            Full 15-mark Grade A buffer is intact. Record your first quiz, assignment, or midterm to begin live buffer tracking.
+                        </p>
+                        <div>
+                            <button class="mg-quick-add-btn" onclick="selectCourseForMark('${escapeHtml(course.course_id)}')">
+                                ➕ Log Marks for this Subject
+                            </button>
+                        </div>
+                    </div>`;
+                }
+
                 const barPct = Math.min(100, course.current_pct || 0);
                 const levelClass = course.alert_level;
                 const components = (course.components || []).map(c =>
@@ -939,6 +991,9 @@ document.addEventListener("DOMContentLoaded", () => {
                         <td><span class="badge badge-subtle">${escapeHtml(c.component_type)}</span></td>
                         <td>${c.obtained} / ${c.total}</td>
                         <td><strong>${c.pct}%</strong></td>
+                        <td style="text-align:right;">
+                            ${c.id ? `<button class="mg-delete-btn" onclick="deleteMarkEntry(${c.id})" title="Delete mark">🗑️</button>` : ''}
+                        </td>
                     </tr>`
                 ).join("");
 
@@ -946,19 +1001,22 @@ document.addEventListener("DOMContentLoaded", () => {
                 <div class="mg-course-card">
                     <div style="display:flex; justify-content:space-between; align-items:center;">
                         <h4>${escapeHtml(course.course_name)}</h4>
-                        <span class="mg-alert-badge ${levelClass}">${levelClass}</span>
+                        <div style="display:flex; align-items:center; gap:8px;">
+                            <button class="mg-quick-add-btn" onclick="selectCourseForMark('${escapeHtml(course.course_id)}')" title="Add another component">➕ Add Mark</button>
+                            <span class="mg-alert-badge ${levelClass}">${levelClass}</span>
+                        </div>
                     </div>
                     <div class="mg-bar-wrapper">
                         <div class="mg-bar-fill ${levelClass}" style="width:${barPct}%"></div>
                     </div>
                     <div class="mg-stats">
                         <span>Obtained: <strong>${course.obtained_total} / ${course.possible_total}</strong></span>
-                        <span>Current Sessional %: <strong>${course.current_pct}%</strong></span>
-                        <span>Buffer until Grade A drops: <strong>${course.marks_buffer} marks</strong></span>
-                        <span>Sessional Target: <strong>${course.marks_needed_for_A}</strong></span>
+                        <span>Current Sessional: <strong>${course.current_pct}%</strong></span>
+                        <span>Buffer to Grade A: <strong>${course.marks_buffer} marks</strong></span>
+                        <span>Target to A: <strong>${course.marks_needed_for_A}</strong></span>
                     </div>
                     <p style="font-size:13px; color:var(--text-secondary); margin-top:8px;">${escapeHtml(course.message)}</p>
-                    ${components ? `<table class="mg-components-table"><thead><tr><th>Component</th><th>Type</th><th>Score</th><th>%</th></tr></thead><tbody>${components}</tbody></table>` : ""}
+                    ${components ? `<table class="mg-components-table"><thead><tr><th>Component</th><th>Type</th><th>Score</th><th>%</th><th style="text-align:right;">Action</th></tr></thead><tbody>${components}</tbody></table>` : ""}
                 </div>`;
             }).join("");
         } catch (e) {
@@ -967,37 +1025,189 @@ document.addEventListener("DOMContentLoaded", () => {
     }
 
     // ================================================================
-    //  PRE-SUBMISSION RUBRIC AUDITOR
+    //  PRE-SUBMISSION RUBRIC AUDITOR (FILE UPLOAD & GAP ANALYSIS)
     // ================================================================
 
-    async function runRubricAudit() {
-        const draftPath = document.getElementById("raDraftPath").value.trim();
-        if (!draftPath) { alert("Please enter the draft file path."); return; }
+    let selectedDraftFile = null;
 
-        const payload = {
-            draft_file_path: draftPath,
-            activity_id: document.getElementById("raActivityId").value.trim(),
-            course_name: document.getElementById("raCourseName").value.trim(),
-            assignment_title: document.getElementById("raAssignmentTitle").value.trim(),
-            assignment_description: document.getElementById("raDescription").value.trim()
-        };
+    function setupDropZone() {
+        const dropArea = document.getElementById("raDropArea");
+        if (!dropArea || dropArea.dataset.dropReady) return;
+        dropArea.dataset.dropReady = "true";
 
+        ["dragenter", "dragover"].forEach(eventName => {
+            dropArea.addEventListener(eventName, (e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                dropArea.classList.add("dragover");
+            }, false);
+        });
+
+        ["dragleave", "drop"].forEach(eventName => {
+            dropArea.addEventListener(eventName, (e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                dropArea.classList.remove("dragover");
+            }, false);
+        });
+
+        dropArea.addEventListener("drop", (e) => {
+            const dt = e.dataTransfer;
+            if (dt && dt.files && dt.files.length > 0) {
+                handleDraftFileSelected(dt.files);
+            }
+        }, false);
+    }
+
+    function handleDraftFileSelected(files) {
+        if (!files || files.length === 0) return;
+        selectedDraftFile = files[0];
+
+        const pill = document.getElementById("raSelectedFilePill");
+        const nameEl = document.getElementById("raSelectedFileName");
+        const sizeEl = document.getElementById("raSelectedFileSize");
+
+        if (nameEl) nameEl.textContent = selectedDraftFile.name;
+        if (sizeEl) {
+            const kb = (selectedDraftFile.size / 1024).toFixed(1);
+            sizeEl.textContent = `(${kb} KB)`;
+        }
+        if (pill) pill.style.display = "inline-flex";
+
+        // Also pre-fill filename into draft path if empty
+        const pathInput = document.getElementById("raDraftPath");
+        if (pathInput && !pathInput.value) {
+            pathInput.value = `submissions/${selectedDraftFile.name}`;
+        }
+    }
+
+    function clearSelectedDraft(event) {
+        if (event) event.stopPropagation();
+        selectedDraftFile = null;
+        const fileInput = document.getElementById("raFileInput");
+        if (fileInput) fileInput.value = "";
+        const pill = document.getElementById("raSelectedFilePill");
+        if (pill) pill.style.display = "none";
+    }
+
+    function populateRubricAssignmentSelect() {
+        const sel = document.getElementById("raAssignmentSelect");
+        if (!sel) return;
+
+        const tasks = allActivities.filter(a =>
+            a.activity_type === "Assignment" || a.activity_type === "Project" || a.is_fyp
+        );
+
+        sel.innerHTML = `<option value="">Auto-detect rubric or select specific assignment...</option>` +
+            tasks.map(t =>
+                `<option value="${escapeHtml(t.activity_id)}" data-course="${escapeHtml(t.course_name)}" data-title="${escapeHtml(t.title)}" data-desc="${escapeHtml(t.description || '')}">
+                    ${t.is_fyp ? '🎓 [FYP] ' : ''}${escapeHtml(t.course_name)}: ${escapeHtml(t.title)} (${escapeHtml(t.remaining_str)})
+                </option>`
+            ).join("");
+    }
+
+    function onRubricAssignmentSelected() {
+        const sel = document.getElementById("raAssignmentSelect");
+        if (!sel || !sel.value) return;
+        const opt = sel.options[sel.selectedIndex];
+        if (!opt) return;
+
+        const courseName = opt.dataset.course || "";
+        const assignmentTitle = opt.dataset.title || "";
+        const activityId = sel.value;
+        const description = opt.dataset.desc || "";
+
+        const courseInput = document.getElementById("raCourseName");
+        if (courseInput) courseInput.value = courseName;
+        const titleInput = document.getElementById("raAssignmentTitle");
+        if (titleInput) titleInput.value = assignmentTitle;
+        const actInput = document.getElementById("raActivityId");
+        if (actInput) actInput.value = activityId;
+        const descInput = document.getElementById("raDescription");
+        if (descInput && !descInput.value && description) {
+            descInput.value = description;
+        }
+    }
+
+    function openRubricForActivity(activityId) {
+        activateTab("rubric-auditor");
+        const sel = document.getElementById("raAssignmentSelect");
+        if (sel) {
+            sel.value = activityId;
+            onRubricAssignmentSelected();
+        }
+        const dropArea = document.getElementById("raDropArea");
+        if (dropArea) {
+            dropArea.scrollIntoView({ behavior: "smooth", block: "center" });
+        }
+    }
+
+    async function runRubricAuditUnified() {
+        const spinner = document.getElementById("raAuditSpinner");
+        const btnRun = document.getElementById("btnRunAudit");
         const resultCard = document.getElementById("raResultCard");
         const resultContent = document.getElementById("raResultContent");
+
+        const courseName = (document.getElementById("raCourseName")?.value || "").trim();
+        const assignmentTitle = (document.getElementById("raAssignmentTitle")?.value || "").trim();
+        const activityId = (document.getElementById("raActivityId")?.value || "").trim();
+        const description = (document.getElementById("raDescription")?.value || "").trim();
+        const manualPath = (document.getElementById("raDraftPath")?.value || "").trim();
+
+        if (!selectedDraftFile && !manualPath) {
+            alert("Please drag & drop your draft file, browse for one, or enter a server file path.");
+            return;
+        }
+
         if (resultCard) resultCard.style.display = "block";
-        if (resultContent) resultContent.innerHTML = "<p>🔄 Running Gemini AI Rubric Audit...</p>";
+        if (resultContent) resultContent.innerHTML = "<p>🔄 Running Pre-Submission AI Rubric Audit...</p>";
+        if (spinner) spinner.style.display = "inline-flex";
+        if (btnRun) btnRun.disabled = true;
 
         try {
-            const data = await fetch("/api/rubric/audit", {
-                method: "POST",
-                headers: {"Content-Type": "application/json"},
-                body: JSON.stringify(payload)
-            }).then(r => r.json());
+            let data;
+            if (selectedDraftFile) {
+                // Direct file upload
+                const formData = new FormData();
+                formData.append("draft_file", selectedDraftFile);
+                formData.append("course_name", courseName);
+                formData.append("assignment_title", assignmentTitle);
+                formData.append("activity_id", activityId);
+                formData.append("assignment_description", description);
+
+                const res = await fetch("/api/rubric/upload-and-audit", {
+                    method: "POST",
+                    body: formData
+                });
+                data = await res.json();
+            } else {
+                // Manual file path
+                const res = await fetch("/api/rubric/audit", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({
+                        draft_file_path: manualPath,
+                        activity_id: activityId,
+                        course_name: courseName,
+                        assignment_title: assignmentTitle,
+                        assignment_description: description
+                    })
+                });
+                data = await res.json();
+            }
+
             renderAuditResult(resultContent, data);
             loadAuditHistory();
         } catch (e) {
             if (resultContent) resultContent.innerHTML = `<p class="empty-state">❌ Audit failed: ${escapeHtml(e.message)}</p>`;
+        } finally {
+            if (spinner) spinner.style.display = "none";
+            if (btnRun) btnRun.disabled = false;
         }
+    }
+
+    async function runRubricAudit() {
+        return runRubricAuditUnified();
     }
 
     async function scanSubmissionsFolder() {
@@ -1009,7 +1219,7 @@ document.addEventListener("DOMContentLoaded", () => {
         try {
             const data = await fetch("/api/rubric/scan-submissions").then(r => r.json());
             if (data.count === 0) {
-                resultContent.innerHTML = "<p class='empty-state'>No draft files found in <code>submissions/</code> folder. Drop a .pdf or .docx draft there first.</p>";
+                resultContent.innerHTML = "<p class='empty-state'>No draft files found in <code>submissions/</code> folder. Drop a .pdf or .docx draft there or upload above.</p>";
                 return;
             }
             let html = `<p style="margin-bottom:12px;"><strong>${data.count} draft(s) audited:</strong></p>`;
@@ -1091,6 +1301,55 @@ document.addEventListener("DOMContentLoaded", () => {
         }
     }
 
+    // ================================================================
+    //  ACADEMIC HEALTH SUMMARY REPORT MODAL
+    // ================================================================
+
+    async function openAcademicSummaryModal() {
+        const modal = document.getElementById("academicSummaryModal");
+        const loading = document.getElementById("academicSummaryModalLoading");
+        const content = document.getElementById("academicSummaryContent");
+        if (!modal) return;
+
+        modal.style.display = "flex";
+        if (loading) loading.style.display = "block";
+        if (content) content.style.display = "none";
+
+        try {
+            const res = await fetch("/api/export/academic-summary?format=markdown");
+            const markdownText = await res.text();
+            if (content) {
+                content.textContent = markdownText;
+                content.style.display = "block";
+            }
+            if (loading) loading.style.display = "none";
+        } catch (e) {
+            if (loading) loading.innerHTML = `⚠️ Failed to generate report: ${escapeHtml(e.message)}`;
+        }
+    }
+
+    function closeAcademicSummaryModal() {
+        const modal = document.getElementById("academicSummaryModal");
+        if (modal) modal.style.display = "none";
+    }
+
+    async function copyAcademicSummary() {
+        const content = document.getElementById("academicSummaryContent");
+        if (!content || !content.textContent) return;
+        try {
+            await navigator.clipboard.writeText(content.textContent);
+            alert("✅ Academic Report copied to clipboard!");
+        } catch (e) {
+            const ta = document.createElement("textarea");
+            ta.value = content.textContent;
+            document.body.appendChild(ta);
+            ta.select();
+            document.execCommand("copy");
+            document.body.removeChild(ta);
+            alert("✅ Academic Report copied to clipboard!");
+        }
+    }
+
     // Helper functions
     function setInnerText(elemId, text) {
         const el = document.getElementById(elemId);
@@ -1115,8 +1374,19 @@ document.addEventListener("DOMContentLoaded", () => {
     // Window-level exports for onclick handlers in HTML
     window.switchTab = activateTab;
     window.addMarkEntry = addMarkEntry;
+    window.deleteMarkEntry = deleteMarkEntry;
+    window.selectCourseForMark = selectCourseForMark;
     window.loadMarginReport = loadMarginReport;
+    window.setupDropZone = setupDropZone;
+    window.handleDraftFileSelected = handleDraftFileSelected;
+    window.clearSelectedDraft = clearSelectedDraft;
+    window.onRubricAssignmentSelected = onRubricAssignmentSelected;
+    window.openRubricForActivity = openRubricForActivity;
     window.runRubricAudit = runRubricAudit;
+    window.runRubricAuditUnified = runRubricAuditUnified;
     window.scanSubmissionsFolder = scanSubmissionsFolder;
     window.loadAuditHistory = loadAuditHistory;
+    window.openAcademicSummaryModal = openAcademicSummaryModal;
+    window.closeAcademicSummaryModal = closeAcademicSummaryModal;
+    window.copyAcademicSummary = copyAcademicSummary;
 });

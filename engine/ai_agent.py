@@ -1,5 +1,6 @@
 import os
 import re
+import time
 import logging
 from typing import Optional, Dict, Any, List
 from datetime import datetime
@@ -24,6 +25,7 @@ class AcademicAIAgent:
         self.api_key = api_key or os.getenv("GEMINI_API_KEY", "")
         self.model_name = model_name
         self.client = None
+        self.quota_exhausted_until = 0.0
 
         if self.api_key:
             try:
@@ -51,8 +53,8 @@ class AcademicAIAgent:
         if not text_content or len(text_content.strip()) < 20:
             return f"Document uploaded for {activity.title}. Contents could not be textually extracted (scanned or binary)."
 
-        # 1. If Gemini Client is configured, run LLM summarization
-        if self.client:
+        # 1. If Gemini Client is configured and not in quota backoff, run LLM summarization
+        if self.client and time.time() >= self.quota_exhausted_until:
             try:
                 prompt = (
                     f"You are an academic advisor for a Computer Science student at Capital University of Science & Technology (CUST).\n"
@@ -75,7 +77,12 @@ class AcademicAIAgent:
                 logger.info(f"✨ Gemini AI successfully generated 3-line summary for: {activity.title}")
                 return summary
             except Exception as e:
-                logger.warning(f"Gemini API call failed ({e}). Using local heuristic extractor.")
+                err_str = str(e)
+                if "429" in err_str or "RESOURCE_EXHAUSTED" in err_str or "quota" in err_str.lower():
+                    self.quota_exhausted_until = time.time() + 300.0
+                    logger.warning(f"⚠️ Gemini quota limit reached. Backing off API calls for 5 minutes and switching to instant local heuristic extractor.")
+                else:
+                    logger.warning(f"Gemini API call failed ({e}). Using local heuristic extractor.")
 
         # 2. High-Quality Local Heuristic Extraction (Instant & Offline)
         return self._heuristic_document_summary(activity, text_content)
@@ -140,8 +147,8 @@ class AcademicAIAgent:
         if any(w in q for w in ["fyp", "design project", "symposium", "proposal"]):
             return self._handle_fyp_query(db_context)
 
-        # 4. If Gemini is available, pass the full context for natural answer
-        if self.client:
+        # 4. If Gemini is available and not in backoff, pass the full context for natural answer
+        if self.client and time.time() >= self.quota_exhausted_until:
             try:
                 system_context = (
                     f"Courses enrolled: {[c.name for c in db_context.get('courses', [])]}\n"
@@ -160,7 +167,12 @@ class AcademicAIAgent:
                 )
                 return res.text.strip()
             except Exception as e:
-                logger.warning(f"Gemini query failed: {e}")
+                err_str = str(e)
+                if "429" in err_str or "RESOURCE_EXHAUSTED" in err_str or "quota" in err_str.lower():
+                    self.quota_exhausted_until = time.time() + 300.0
+                    logger.warning(f"⚠️ Gemini quota limit reached in chat. Backing off API calls for 5 minutes.")
+                else:
+                    logger.warning(f"Gemini query failed: {e}")
 
         # Default fallback
         courses = db_context.get("courses", [])

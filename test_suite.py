@@ -456,6 +456,115 @@ class TestAcademicMonitor(unittest.TestCase):
         self.assertEqual(extracted["terms"][0]["courses"][0]["grade"], "C")
         print("[PASS] test_academic_results_extractor PASSED")
 
+    def test_rubric_upload_and_audit_api(self):
+        """Test direct draft upload and rubric audit via FastAPI endpoint."""
+        from fastapi.testclient import TestClient
+        from dashboard.app import create_dashboard_app
+        import io
+
+        client = TestClient(create_dashboard_app(self.db))
+        draft_content = b"Introduction: System Overview\nMethodology: Agile Iterations\nSystem Design: Architecture\nConclusion: Successful implementation."
+        file_tuple = ("draft_assignment.txt", io.BytesIO(draft_content), "text/plain")
+
+        res = client.post(
+            "/api/rubric/upload-and-audit",
+            files={"draft_file": file_tuple},
+            data={
+                "course_name": "Software Engineering",
+                "assignment_title": "Sprint 1 Report",
+                "assignment_description": "Must include Introduction, Methodology, System Design, and Conclusion."
+            }
+        )
+        self.assertEqual(res.status_code, 200)
+        data = res.json()
+        self.assertIn("coverage_score", data)
+        self.assertIn("missing_items", data)
+        self.assertIn("audit_id", data)
+        self.assertGreater(data["audit_id"], 0)
+        print("[PASS] test_rubric_upload_and_audit_api PASSED")
+
+    def test_margin_report_all_courses_api(self):
+        """Test that margin report lists all enrolled courses with and without marks."""
+        from fastapi.testclient import TestClient
+        from dashboard.app import create_dashboard_app
+
+        c1 = Course(course_id="c_ml", name="Machine Learning")
+        c2 = Course(course_id="c_cloud", name="Cloud Computing")
+        self.db.upsert_course(c1)
+        self.db.upsert_course(c2)
+
+        # Log marks only for c1
+        self.db.upsert_course_mark("c_ml", "Machine Learning", "Quiz 1", "quiz", 9.0, 10.0)
+
+        client = TestClient(create_dashboard_app(self.db))
+        res = client.get("/api/margin/report")
+        self.assertEqual(res.status_code, 200)
+        data = res.json()
+        self.assertIn("courses", data)
+        courses = data["courses"]
+        self.assertEqual(len(courses), 2)
+
+        ml_entry = next(c for c in courses if c["course_id"] == "c_ml")
+        cloud_entry = next(c for c in courses if c["course_id"] == "c_cloud")
+        self.assertTrue(ml_entry["has_marks"])
+        self.assertEqual(len(ml_entry["components"]), 1)
+        self.assertFalse(cloud_entry["has_marks"])
+        self.assertGreater(cloud_entry["marks_buffer"], 0)
+        print("[PASS] test_margin_report_all_courses_api PASSED")
+
+    def test_academic_summary_export_api(self):
+        """Test executive academic summary export in JSON and Markdown formats."""
+        from fastapi.testclient import TestClient
+        from dashboard.app import create_dashboard_app
+
+        self.db.set_student_profile("current_cgpa", "2.53")
+        self.db.set_student_profile("completed_credits", "104")
+        self.db.set_student_profile("latest_sgpa", "4.00")
+        self.db.set_student_profile("latest_term", "Summer 2026")
+
+        client = TestClient(create_dashboard_app(self.db))
+        
+        # Test JSON format
+        res_json = client.get("/api/export/academic-summary?format=json")
+        self.assertEqual(res_json.status_code, 200)
+        data = res_json.json()
+        self.assertEqual(data["student"]["student_id"], "BSE233195")
+        self.assertEqual(data["student"]["current_cgpa"], 2.53)
+        self.assertIn("gpa_projection", data)
+
+        # Test Markdown format
+        res_md = client.get("/api/export/academic-summary?format=markdown")
+        self.assertEqual(res_md.status_code, 200)
+        self.assertIn("# 🎓 ODOCUST Academic Health & Intelligence Report", res_md.text)
+        self.assertIn("BSE233195", res_md.text)
+        self.assertIn("2.53", res_md.text)
+        print("[PASS] test_academic_summary_export_api PASSED")
+
+    def test_ai_agent_quota_backoff(self):
+        """Test that AI agent respects quota_exhausted_until and falls back smoothly."""
+        import time
+        from engine.ai_agent import AcademicAIAgent
+        from core.models import AcademicActivity, ActivityType
+
+        agent = AcademicAIAgent()
+        # Simulate active quota exhaustion backoff
+        agent.quota_exhausted_until = time.time() + 600.0
+
+        act = AcademicActivity(
+            activity_id="test_act",
+            course_id="c_se",
+            course_name="Software Engineering",
+            activity_type=ActivityType.ASSIGNMENT,
+            title="Design Patterns Assignment",
+            description="Develop a singleton pattern and factory pattern in Python. Submit pdf by Friday."
+        )
+
+        summary = agent.analyze_document_and_summarize(act)
+        self.assertIsNotNone(summary)
+        self.assertIn("Task", summary)
+        print("[PASS] test_ai_agent_quota_backoff PASSED")
+
 if __name__ == "__main__":
     unittest.main()
+
 
