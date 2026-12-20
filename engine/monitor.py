@@ -5,6 +5,7 @@ import json
 from datetime import datetime, date
 from typing import Optional, List, Dict, Any
 
+import config
 from core.auth import OdoCustAuth, AuthenticationError
 from core.extractor import OdoCustExtractor
 from core.database import Database
@@ -34,7 +35,7 @@ class AcademicMonitorAgent:
         self.notifier = notifier
         self.whatsapp_to_number = whatsapp_to_number
         self.dashboard_url = dashboard_url
-        self.deadline_engine = DeadlineEngine(self.db)
+        self.deadline_engine = DeadlineEngine(self.db, reminder_hours=config.REMINDER_HOURS)
         self.downloader = DocumentDownloader(base_download_dir="downloads")
         self.ai_agent = AcademicAIAgent()
 
