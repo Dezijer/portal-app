@@ -855,6 +855,11 @@ document.addEventListener("DOMContentLoaded", () => {
             });
             const data = await res.json();
 
+            if (data.target_percentage === null) {
+                resultBox.textContent = data.status_message;
+                return;
+            }
+
             let color = data.is_achievable ? "#34d399" : "#f87171";
             resultBox.innerHTML = `
                 <div style="font-weight: 700; color: ${color}; margin-bottom: 4px;">
