@@ -2,6 +2,15 @@
 
 An intelligent, autonomous personal assistant that continuously monitors your **CUST Student Portal (ODOCUST / Tasjeel)** (`https://odoo.cust.edu.pk`), tracks all your courses, detects new assignments, projects, quizzes, and announcements, calculates approaching deadlines, tracks submission status, and delivers **smart WhatsApp alerts and reminders directly to your phone**.
 
+## Contribute without a student account
+
+Two calculator issues can be reproduced with Python 3 alone. Neither needs a portal login, a phone number or a live notification service.
+
+* [Preserve fractional exam totals in the advice (#3)](https://github.com/haseeb786-code/portal-app/issues/3) is a small formatting fix with an integer control case.
+* [Handle unknown target grades (#4)](https://github.com/haseeb786-code/portal-app/issues/4) involves the calculator and its dashboard caller.
+
+Check the issue status and existing pull requests before starting. Use synthetic inputs and include a regression test. Keep credentials, student records and screenshots of personal dashboards out of public reports.
+
 ---
 
 ## 🚀 Key Features
@@ -139,12 +148,16 @@ Once running:
 
 ## 🧪 Running the Test Suite
 
-A complete verification test suite is included to validate the database, parser, countdown thresholds, priority classification, and message formatting:
-```powershell
-.\.venv\Scripts\python.exe test_suite.py
+From the repository root, activate the virtual environment and install the dependencies from `requirements.txt`. Run all test modules with discovery so newly added files are included.
+
+```sh
+python -m unittest discover -s . -p "test*.py"
 ```
-Expected output:
-```text
-Ran 5 tests in 0.35s
-OK
+
+Look for `OK` and a nonzero test count. You can run the existing deadline test on its own while working on reminders.
+
+```sh
+python -m unittest test_suite.TestAcademicMonitor.test_deadline_reminders
 ```
+
+Run these tests in a clean checkout without a personal `.env` file. You do not need to start the agent.
