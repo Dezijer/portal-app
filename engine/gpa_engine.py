@@ -110,7 +110,7 @@ class GPAEngine:
             "max_reachable_percentage": round(max_possible_pct, 1),
             "status_message": (
                 f"You already secured {target_letter}!" if already_secured else
-                f"Need {round(needed_in_final, 1)}/{int(final_exam_total)} ({round(needed_final_pct, 1)}%) in Final Exam." if is_achievable else
+                f"Need {round(needed_in_final, 1)}/{str(final_exam_total).removesuffix('.0')} ({round(needed_final_pct, 1)}%) in Final Exam." if is_achievable else
                 f"Cannot reach {target_letter}. Maximum possible grade is {max_possible_grade} ({round(max_possible_pct, 1)}%)."
             )
         }
