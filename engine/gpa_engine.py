@@ -1,5 +1,6 @@
 import logging
 from dataclasses import dataclass
+from decimal import Decimal
 from typing import List, Dict, Any, Optional, Tuple
 
 logger = logging.getLogger("odocust.gpa_engine")
@@ -81,8 +82,10 @@ class GPAEngine:
                 "status_message": "Invalid total marks (sessional + final cannot be 0)."
             }
 
-        needed_total_marks = (target_pct / 100.0) * total_possible
-        needed_in_final = needed_total_marks - sessional_obtained
+        # Preserve exact cutoffs such as 68% of 75, which floats can push above 51.
+        total_marks = Decimal(str(sessional_total)) + Decimal(str(final_exam_total))
+        needed_total_marks = Decimal(str(target_pct)) * total_marks / 100
+        needed_in_final = float(needed_total_marks - Decimal(str(sessional_obtained)))
 
         # Calculate max possible percentage if student gets full marks in final
         max_possible_pct = ((sessional_obtained + final_exam_total) / total_possible) * 100.0
