@@ -1,0 +1,27 @@
+"""Offline regression tests for final exam targets. Run with python -m unittest test_grade_boundaries."""
+import unittest
+
+from engine.gpa_engine import GPAEngine
+
+
+class FinalExamBoundaryTests(unittest.TestCase):
+    def test_full_marks_can_reach_exact_cutoff(self):
+        result = GPAEngine.calculate_marks_needed_in_final(21, 45, 30, "B-")
+        self.assertEqual(result["max_reachable_grade"], "B-")
+        self.assertEqual(result["marks_needed"], 30)
+        self.assertTrue(result["is_achievable"])
+
+    def test_exact_cutoff_is_already_secured(self):
+        result = GPAEngine.calculate_marks_needed_in_final(51, 55, 20, "B-")
+        self.assertTrue(result["already_secured"])
+        self.assertEqual(result["marks_needed"], 0)
+
+    def test_just_below_cutoff_still_requires_marks(self):
+        result = GPAEngine.calculate_marks_needed_in_final(50.99, 55, 20, "B-")
+        self.assertFalse(result["already_secured"])
+        self.assertEqual(result["marks_needed"], 0.01)
+
+    def test_short_by_a_hundredth_is_unreachable(self):
+        result = GPAEngine.calculate_marks_needed_in_final(20.99, 45, 30, "B-")
+        self.assertFalse(result["is_achievable"])
+        self.assertEqual(result["marks_needed"], 30.01)
