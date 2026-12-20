@@ -1,7 +1,7 @@
 import sqlite3
 import json
 import os
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import List, Optional, Tuple, Dict, Any
 from core.models import AcademicActivity, Course, ActivityType, SubmissionStatus, PriorityLevel, NotificationRecord
 
@@ -466,13 +466,19 @@ class Database:
             total_courses = conn.execute("SELECT COUNT(*) FROM courses").fetchone()[0]
             total_activities = conn.execute("SELECT COUNT(*) FROM activities").fetchone()[0]
             
+            # Use one local clock reading for all counts. SQLite datetime() uses a
+            # space, while stored ISO deadlines use T, so compare numeric dates.
+            now = datetime.now()
+            start = now.isoformat()
+            end = (now + timedelta(hours=24)).isoformat()
+
             # Pending / not submitted
             pending_assignments = conn.execute("""
             SELECT COUNT(*) FROM activities 
             WHERE activity_type IN ('Assignment', 'Project') 
               AND submission_status NOT IN ('Submitted', 'Graded')
-              AND (deadline IS NULL OR deadline >= datetime('now', 'localtime'))
-            """).fetchone()[0]
+              AND (deadline IS NULL OR julianday(deadline) >= julianday(?))
+            """, (start,)).fetchone()[0]
             
             submitted_count = conn.execute("""
             SELECT COUNT(*) FROM activities 
@@ -482,17 +488,17 @@ class Database:
             upcoming_deadlines_24h = conn.execute("""
             SELECT COUNT(*) FROM activities 
             WHERE deadline IS NOT NULL 
-              AND deadline >= datetime('now', 'localtime')
-              AND deadline <= datetime('now', 'localtime', '+24 hours')
+              AND julianday(deadline) >= julianday(?)
+              AND julianday(deadline) <= julianday(?)
               AND submission_status NOT IN ('Submitted', 'Graded')
-            """).fetchone()[0]
+            """, (start, end)).fetchone()[0]
 
             overdue_count = conn.execute("""
             SELECT COUNT(*) FROM activities 
             WHERE deadline IS NOT NULL 
-              AND deadline < datetime('now', 'localtime')
+              AND julianday(deadline) < julianday(?)
               AND submission_status NOT IN ('Submitted', 'Graded')
-            """).fetchone()[0]
+            """, (start,)).fetchone()[0]
 
             return {
                 "total_courses": total_courses,
