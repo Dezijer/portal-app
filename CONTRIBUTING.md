@@ -1,29 +1,38 @@
-# Contributing to the academic portal
+# Contributing to ODOCUST Academic Portal Monitor
 
-Start with the grade calculator in `engine/gpa_engine.py`. From the repository root, run the following with Python 3.
+Welcome! Most core modules (`engine/`, `core/`, `notifier/`, and `dashboard/`) are designed to be **100% testable offline** using Python 3 and synthetic fixtures—you do **not** need a university portal account, WhatsApp API key, or Gemini API key to contribute.
+
+## Quick offline test check
+
+From the repository root, you can run stdlib-only unit tests immediately:
 
 ```sh
-python -m unittest -v test_grade_boundaries
+python -m unittest -v test_grade_boundaries test_reminders
 ```
 
-This test file uses the standard library and synthetic marks. You can run it without starting the dashboard, logging in to the portal or configuring a messaging provider.
+To run the full test suite (including HTML extraction, SQLite persistence, and FastAPI endpoints), install `requirements.txt` in a virtual environment and run:
 
-## Two bugs you can reproduce offline
+```sh
+pip install -r requirements.txt openpyxl
+python -m unittest discover -s . -p "test*.py" -v
+```
 
-Check open issues and pull requests before starting. Pick one case, write a failing test and keep your fix focused on that behaviour.
+## Picking an issue to work on
 
-### Unknown target grades appear secured
+1. Browse open issues labeled [`good first issue`](https://github.com/haseeb786-code/portal-app/labels/good%20first%20issue) or [`help wanted`](https://github.com/haseeb786-code/portal-app/labels/help%20wanted).
+2. Check existing open pull requests first so you don't duplicate someone else's work.
+3. Each issue includes a self-contained **Reproduce offline** snippet and clear acceptance criteria.
 
-Run `GPAEngine.calculate_marks_needed_in_final(21, 45, 30, "Z")` after importing `GPAEngine` from `engine.gpa_engine`. The result says the target is already secured because the lookup falls back to zero. Propose an explicit invalid-target response and cover both a real F grade and a lowercase valid grade. Check callers before changing the response format.
+## Sending a pull request
 
-### Fractional exam totals get truncated in the advice
+1. Fork the repository, create a focused topic branch (one issue per PR), and write a failing unit test first.
+2. Implement the fix cleanly with minimal unrelated churn and confirm all unit tests pass locally.
+3. Open a pull request referencing the issue (`Fixes #<number>`), showing the before/after output and exact test commands you ran.
 
-Run `GPAEngine.calculate_marks_needed_in_final(42, 60, 40.5, "B")`. Compare `final_exam_total` with the denominator in `status_message`. Show the actual total in the advice and keep whole numbers readable. Cover both cases in tests.
+## Privacy & Security Rule
 
-## Sending a patch
+Never include real student records, portal screenshots, session cookies, `.env` files, phone numbers, or local `.db` databases in issues, commits, or test fixtures. Always use synthetic example data.
 
-1. Fork the repository, create a topic branch and use invented example data.
-2. Run the focused tests above. For changes outside the calculator, follow the setup and test instructions in the [README](README.md).
-3. Open a pull request with the input, the old and new results, and the commands you ran. Mention anything you could not test.
+## License
 
-Keep student records, portal screenshots, session cookies, phone numbers and local databases out of issues, commits and test fixtures.
+By contributing, you agree that your contributions will be licensed under the project's [MIT License](LICENSE).
