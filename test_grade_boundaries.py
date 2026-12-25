@@ -25,3 +25,10 @@ class FinalExamBoundaryTests(unittest.TestCase):
         result = GPAEngine.calculate_marks_needed_in_final(20.99, 45, 30, "B-")
         self.assertFalse(result["is_achievable"])
         self.assertEqual(result["marks_needed"], 30.01)
+
+    def test_advice_preserves_exam_total_without_trailing_point_zero(self):
+        for total, denominator in ((40.5, "40.5"), (40.0, "40")):
+            with self.subTest(total=total):
+                result = GPAEngine.calculate_marks_needed_in_final(42, 60, total, "B")
+                self.assertEqual(result["final_exam_total"], total)
+                self.assertIn(f"/{denominator} (", result["status_message"])
