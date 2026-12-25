@@ -42,13 +42,13 @@ class GPAEngine:
         return "F", 0.00
 
     @staticmethod
-    def grade_point_to_min_percentage(letter_grade: str) -> float:
-        """Returns the minimum percentage required for a given letter grade."""
+    def grade_point_to_min_percentage(letter_grade: str) -> Optional[float]:
+        """Return the minimum percentage or None for an unknown grade."""
         letter = letter_grade.upper().strip()
         for threshold in CUST_GRADING_SCALE:
             if threshold.letter.upper() == letter:
                 return threshold.min_pct
-        return 0.0
+        return None
 
     @staticmethod
     def calculate_marks_needed_in_final(
@@ -66,7 +66,7 @@ class GPAEngine:
         """
         target_pct = GPAEngine.grade_point_to_min_percentage(target_letter)
         total_possible = sessional_total + final_exam_total
-        if total_possible <= 0:
+        if target_pct is None or total_possible <= 0:
             return {
                 "target_grade": target_letter,
                 "target_percentage": target_pct,
@@ -79,7 +79,11 @@ class GPAEngine:
                 "already_secured": False,
                 "max_reachable_grade": "F",
                 "max_reachable_percentage": 0.0,
-                "status_message": "Invalid total marks (sessional + final cannot be 0)."
+                "status_message": (
+                    "Invalid target grade. Choose a grade from the grading scale."
+                    if target_pct is None else
+                    "Invalid total marks (sessional + final cannot be 0)."
+                )
             }
 
         # Preserve exact cutoffs such as 68% of 75, which floats can push above 51.

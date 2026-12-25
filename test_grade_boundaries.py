@@ -4,6 +4,28 @@ import unittest
 from engine.gpa_engine import GPAEngine
 
 
+class FinalExamTargetTests(unittest.TestCase):
+    def test_unknown_or_blank_grade_is_not_secured(self):
+        for grade in ("Z", "   "):
+            with self.subTest(grade=grade):
+                result = GPAEngine.calculate_marks_needed_in_final(21, 45, 30, grade)
+                self.assertIsNone(result["target_percentage"])
+                self.assertFalse(result["is_achievable"])
+                self.assertFalse(result["already_secured"])
+                self.assertIn("Invalid target grade", result["status_message"])
+
+    def test_f_is_a_valid_zero_percent_target(self):
+        result = GPAEngine.calculate_marks_needed_in_final(21, 45, 30, "F")
+        self.assertEqual(result["target_percentage"], 0.0)
+        self.assertTrue(result["is_achievable"])
+        self.assertTrue(result["already_secured"])
+
+    def test_grade_lookup_ignores_case_and_surrounding_spaces(self):
+        result = GPAEngine.calculate_marks_needed_in_final(21, 45, 30, " b- ")
+        self.assertEqual(result["target_percentage"], 68.0)
+        self.assertEqual(result["marks_needed"], 30.0)
+
+
 class FinalExamBoundaryTests(unittest.TestCase):
     def test_full_marks_can_reach_exact_cutoff(self):
         result = GPAEngine.calculate_marks_needed_in_final(21, 45, 30, "B-")
