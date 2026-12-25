@@ -2,14 +2,18 @@
 
 An intelligent, autonomous personal assistant that continuously monitors your **CUST Student Portal (ODOCUST / Tasjeel)** (`https://odoo.cust.edu.pk`), tracks all your courses, detects new assignments, projects, quizzes, and announcements, calculates approaching deadlines, tracks submission status, and delivers **smart WhatsApp alerts and reminders directly to your phone**.
 
-## Contribute without a student account
+[![CI](https://github.com/haseeb786-code/portal-app/actions/workflows/ci.yml/badge.svg)](https://github.com/haseeb786-code/portal-app/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
+[![Good First Issues](https://img.shields.io/github/issues/haseeb786-code/portal-app/good%20first%20issue?color=7057ff&label=good%20first%20issues)](https://github.com/haseeb786-code/portal-app/labels/good%20first%20issue)
 
-Two calculator issues can be reproduced with Python 3 alone. Neither needs a portal login, a phone number or a live notification service.
+## 🤝 Contribute without a student account
 
-* [Preserve fractional exam totals in the advice (#3)](https://github.com/haseeb786-code/portal-app/issues/3) is a small formatting fix with an integer control case.
-* [Handle unknown target grades (#4)](https://github.com/haseeb786-code/portal-app/issues/4) involves the calculator and its dashboard caller.
+All core parsers, GPA calculators, reminder schedules, priority classifiers, and database modules can be tested **100% offline** with synthetic data—no portal login, phone number, or API keys needed.
 
-Check the issue status and existing pull requests before starting. Use synthetic inputs and include a regression test. Keep credentials, student records and screenshots of personal dashboards out of public reports.
+* Browse open **[`good first issue`](https://github.com/haseeb786-code/portal-app/labels/good%20first%20issue)** and **[`help wanted`](https://github.com/haseeb786-code/portal-app/labels/help%20wanted)** tickets—each includes a 3–5 line offline reproduction snippet.
+* Read **[CONTRIBUTING.md](CONTRIBUTING.md)** for test commands and PR guidelines.
+
+Check open pull requests before starting so work isn't duplicated. Use synthetic inputs, include a focused regression test, and keep real credentials or student records out of public commits.
 
 ---
 
@@ -161,3 +165,10 @@ python -m unittest test_suite.TestAcademicMonitor.test_deadline_reminders
 ```
 
 Run these tests in a clean checkout without a personal `.env` file. You do not need to start the agent.
+
+
+---
+
+## 📄 License
+
+Distributed under the [MIT License](LICENSE).
